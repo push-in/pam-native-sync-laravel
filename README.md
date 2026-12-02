@@ -14,7 +14,7 @@ Serve the stable integer-coded sync protocol to PAM Native, web, desktop or any 
 [![CI](https://img.shields.io/github/actions/workflow/status/push-in/pam-native-sync-laravel/ci.yml?branch=main&label=ci)](https://github.com/push-in/pam-native-sync-laravel/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/push-in/pam-native-sync-laravel?color=1f6feb)](LICENSE)
 
-[Install](#install) · [Quick example](#quick-example) · [Configuration](#requirements) · [Protocol](#protocol) · [Docs](#docs) · [Issues](https://github.com/push-in/pam-native-sync-laravel/issues)
+[Documentation](https://pamphp.com/packages/native-laravel-sync/) · [Install](#install) · [Quick example](#quick-example) · [Configuration](#requirements) · [Protocol](#protocol) · [Docs](#docs) · [Issues](https://github.com/push-in/pam-native-sync-laravel/issues)
 
 </div>
 
@@ -137,7 +137,7 @@ The integration suite boots a real Testbench application and verifies push idemp
 ## <picture><img src=".github/assets/icons/book.svg" width="22" height="22" alt=""></picture> Docs
 
 - [PAM Native Sync (client)](https://github.com/push-in/pam-native-sync)
-- [PAM Native overview](https://push-in.github.io/pam-docs/native/overview/)
+- [PAM Native overview](https://pamphp.com/native/overview/)
 - [Changelog](CHANGELOG.md)
 - [Report an issue](https://github.com/push-in/pam-native-sync-laravel/issues)
 
@@ -155,6 +155,6 @@ PAM runs PHP natively on servers, desktops and phones. This repository is the La
 | --- | --- | --- | --- |
 | the runtime and CLI | native desktop apps in PHP | native Android and iOS apps in PHP | every official package and plugin |
 
-<sub>Docs: [push-in.github.io/pam-docs](https://push-in.github.io/pam-docs/introduction/) · [Issues](https://github.com/push-in/pam-native-sync-laravel/issues)</sub>
+<sub>Docs: [pamphp.com](https://pamphp.com/introduction/) · [Issues](https://github.com/push-in/pam-native-sync-laravel/issues)</sub>
 
 <p align="center"><sub><a href="LICENSE">Apache License 2.0</a> · Made in Brazil by Pushin</sub></p>
