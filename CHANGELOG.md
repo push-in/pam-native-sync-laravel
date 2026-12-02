@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2 - 2026-12-02
+
+- Documentation links point to https://pamphp.com. No code changes.
+
 ## Unreleased
 
 - Claim incoming operations transactionally before invoking collection
