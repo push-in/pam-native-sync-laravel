@@ -75,6 +75,29 @@ final class SyncEndpointTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('cursor');
     }
 
+    public function testPayloadSizeIsBounded(): void
+    {
+        config(['pam-native-sync.max_payload_bytes' => 64]);
+        // {"title":"…"} is 12 bytes of JSON around the title.
+        $atLimit = $this->payload('op-limit');
+        $atLimit['operations'][0]['payload'] = ['title' => str_repeat('x', 52)];
+        $this->postJson('/pam-native/sync', $atLimit)
+            ->assertOk()
+            ->assertJsonPath('outcomes.0.status', OperationStatus::Applied->value);
+
+        $tooLarge = $this->payload('op-large');
+        $tooLarge['operations'][0]['payload'] = ['title' => str_repeat('x', 53)];
+        $this->postJson('/pam-native/sync', $tooLarge)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['operations.0.payload' => 'larger than 64 bytes']);
+
+        // Escaped characters count as stored: "é" is 6 bytes (\u00e9) of JSON.
+        $escaped = $this->payload('op-escaped');
+        $escaped['operations'][0]['payload'] = ['title' => str_repeat('é', 9)];
+        $this->postJson('/pam-native/sync', $escaped)->assertUnprocessable();
+        $this->assertSame(1, $this->handler->calls);
+    }
+
     public function testSubjectsAreIsolated(): void
     {
         $response = $this->postJson('/pam-native/sync', $this->payload())->assertOk();

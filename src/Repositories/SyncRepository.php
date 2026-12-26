@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Pam\Native\LaravelSync\Repositories;
 
+use DateTimeInterface;
 use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Query\Builder;
 use Pam\Native\LaravelSync\Domain\AppliedChange;
 use Pam\Native\LaravelSync\Domain\IncomingOperation;
 use Pam\Native\LaravelSync\Domain\OperationStatus;
@@ -105,5 +107,68 @@ final readonly class SyncRepository
     {
         $value=$this->database->table('pam_sync_changes')->where('subject_id',$subject)->where('sequence','>',$after)->orderBy('sequence')->limit($limit)->pluck('sequence')->last();
         return $value === null ? $after : (int)$value;
+    }
+
+    /**
+     * Deletes completed operation outcomes last updated before the cutoff.
+     * A client retrying such an operation afterwards has it applied again.
+     */
+    public function pruneOperations(DateTimeInterface $before, int $chunk = 1_000): int
+    {
+        $deleted = 0;
+        $after = 0;
+        do {
+            $ids = $this->database->table('pam_sync_operations')
+                ->where('id', '>', $after)
+                ->where('updated_at', '<', $before)
+                ->where('operation_status', '!=', OperationStatus::Processing->value)
+                ->orderBy('id')
+                ->limit($chunk)
+                ->pluck('id')
+                ->all();
+            if ($ids === []) {
+                break;
+            }
+            $deleted += $this->database->table('pam_sync_operations')->whereIn('id', $ids)->delete();
+            $after = (int) end($ids);
+        } while (count($ids) === $chunk);
+
+        return $deleted;
+    }
+
+    /**
+     * Deletes changes created before the cutoff that a newer change of the same
+     * record supersedes. The latest change of every record, deletions included,
+     * stays in the feed, so a client pulling from any cursor (or from none)
+     * still ends with every record's current state.
+     */
+    public function pruneSupersededChanges(DateTimeInterface $before, int $chunk = 1_000): int
+    {
+        $deleted = 0;
+        $after = 0;
+        do {
+            $sequences = $this->database->table('pam_sync_changes as old')
+                ->where('old.sequence', '>', $after)
+                ->where('old.created_at', '<', $before)
+                ->whereExists(static function (Builder $newer): void {
+                    $newer->selectRaw('1')
+                        ->from('pam_sync_changes as newer')
+                        ->whereColumn('newer.subject_id', 'old.subject_id')
+                        ->whereColumn('newer.collection_name', 'old.collection_name')
+                        ->whereColumn('newer.record_id', 'old.record_id')
+                        ->whereColumn('newer.sequence', '>', 'old.sequence');
+                })
+                ->orderBy('old.sequence')
+                ->limit($chunk)
+                ->pluck('old.sequence')
+                ->all();
+            if ($sequences === []) {
+                break;
+            }
+            $deleted += $this->database->table('pam_sync_changes')->whereIn('sequence', $sequences)->delete();
+            $after = (int) end($sequences);
+        } while (count($sequences) === $chunk);
+
+        return $deleted;
     }
 }

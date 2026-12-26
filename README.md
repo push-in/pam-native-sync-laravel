@@ -41,6 +41,7 @@ use Pam\Native\LaravelSync\Contracts\SyncCollectionHandler;
 use Pam\Native\LaravelSync\Domain\AppliedChange;
 use Pam\Native\LaravelSync\Domain\IncomingOperation;
 use Pam\Native\LaravelSync\Domain\SyncConflictException;
+use Pam\Native\LaravelSync\Domain\SyncRejectedException;
 use Pam\Native\LaravelSync\SyncCollectionRegistry;
 
 final class NotesSyncHandler implements SyncCollectionHandler
@@ -54,6 +55,7 @@ final class NotesSyncHandler implements SyncCollectionHandler
     {
         // Persist the change for $subjectIdentifier, or reject it:
         // throw new SyncConflictException('Version conflict.');
+        // throw new SyncRejectedException('Title is required.');
 
         return new AppliedChange(
             'notes',
@@ -69,6 +71,8 @@ final class NotesSyncHandler implements SyncCollectionHandler
 // AppServiceProvider::boot()
 $this->app->make(SyncCollectionRegistry::class)->register(new NotesSyncHandler());
 ```
+
+Only the messages of `SyncConflictException` (status `Conflict`) and `SyncRejectedException` (status `Rejected`) are sent to the client, cut to 1,024 bytes. Any other exception from a handler, such as a `QueryException` with SQL and bindings, is passed to your exception handler (`report()`) and the client receives `Rejected` with the fixed message "The operation was rejected.".
 
 On the device, a PAM Native app talks to the endpoint through `pam-native-sync` (in its own repository and process):
 
@@ -101,13 +105,23 @@ $engine->synchronize(fn (SyncRunReport $report) => updateSyncStatus($report));
 | `middleware` | `api`, `auth:sanctum`, `throttle:60,1` |
 | `max_operations` | `100` |
 | `max_pull` | `500` |
+| `max_payload_bytes` | `65536` (JSON size of each operation payload) |
 | `cursor_key` | `env('APP_KEY')` |
-| `retention_days` | `30` |
+| `retention_days` | `30` (`null` keeps everything) |
 
 - Protect the supplied route with your authentication middleware.
 - Register an explicit handler for every synchronized collection.
 - Keep the HMAC cursor key stable across deploys.
 - Cursor payloads are signed and bounded but are **not encrypted**; never place secrets inside cursor state.
+- Schedule the prune command, for example in `routes/console.php`:
+
+  ```php
+  use Illuminate\Support\Facades\Schedule;
+
+  Schedule::command('pam-native-sync:prune')->daily();
+  ```
+
+  It deletes operation outcomes older than `retention_days` (a client retrying such an old operation has it applied again) and changes older than `retention_days` that a newer change of the same record supersedes. The latest change of every record, deletions included, is kept, so a client pulling from any cursor, or a new device pulling from none, still receives the current state of every record. `--days=N` overrides the configuration for one run.
 
 <a id="what-you-can-build"></a>
 ## <picture><img src=".github/assets/icons/sparkle.svg" width="22" height="22" alt=""></picture> What you can build
@@ -131,7 +145,7 @@ The server provides authenticated incremental pulls, idempotent mutation ingesti
 <a id="testing"></a>
 ## <picture><img src=".github/assets/icons/flask.svg" width="22" height="22" alt=""></picture> Testing
 
-The integration suite boots a real Testbench application and verifies push idempotency, pull cursors, validation, resources and conflict flow (`tests/SyncEndpointTest.php`, `tests/PackageBoundaryTest.php`).
+The integration suite boots a real Testbench application and verifies push idempotency, pull cursors, validation, resources, conflict and rejection flow, and pruning (`tests/SyncEndpointTest.php`, `tests/RejectionTest.php`, `tests/PruneTest.php`, `tests/PackageBoundaryTest.php`).
 
 <a id="docs"></a>
 ## <picture><img src=".github/assets/icons/book.svg" width="22" height="22" alt=""></picture> Docs
