@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Security:** cursors are signed for the authenticated subject. A cursor
+  issued to one account is now rejected for another (`422`, `cursor`
+  validation error), like a tampered one. Before, a client that kept the
+  previous account's cursor after a sign-in on a shared device resumed the new
+  account's feed from the previous account's position in the global sequence
+  and silently missed every earlier change of the new account.
+- Cursors issued before this release stay valid while the new
+  `accept_unbound_cursors` option is `true` (the default), and each one is
+  answered with a bound cursor. Rejecting them at once would stop every app
+  with `pushinbr/pam-native-sync` before 0.2.3 from syncing, because those
+  clients never drop a rejected cursor. Set the option to `false` once your
+  apps have synced since the upgrade.
+- `CursorCodec::encode()` and `decode()` now take the subject.
 - **Security:** a collection handler's unexpected exception no longer reaches
   the client. Outcomes used to carry the raw message, which for a database
   error includes the SQL with its bindings, regardless of `APP_DEBUG`. Such
