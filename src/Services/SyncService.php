@@ -72,7 +72,7 @@ final readonly class SyncService
             $outcomes[] = $this->applyOperation($subject, $operation);
         }
 
-        $after = $this->cursor->decode($cursor);
+        $after = $this->cursor->decode($cursor, $subject);
         $rows = $this->repository->changes($subject, $after, $limit + 1);
         $hasMore = count($rows) > $limit;
         $changes = array_slice($rows, 0, $limit);
@@ -81,7 +81,7 @@ final readonly class SyncService
         return new SyncEnvelope(
             $outcomes,
             $changes,
-            $this->cursor->encode($sequence),
+            $this->cursor->encode($sequence, $subject),
             $hasMore,
         );
     }

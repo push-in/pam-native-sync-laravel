@@ -107,12 +107,15 @@ $engine->synchronize(fn (SyncRunReport $report) => updateSyncStatus($report));
 | `max_pull` | `500` |
 | `max_payload_bytes` | `65536` (JSON size of each operation payload) |
 | `cursor_key` | `env('APP_KEY')` |
+| `accept_unbound_cursors` | `true` (also accept cursors issued before subject binding; see below) |
 | `retention_days` | `30` (`null` keeps everything) |
 
 - Protect the supplied route with your authentication middleware.
 - Register an explicit handler for every synchronized collection.
 - Keep the HMAC cursor key stable across deploys.
 - Cursor payloads are signed and bounded but are **not encrypted**; never place secrets inside cursor state.
+- A cursor is signed for the authenticated subject that received it. A cursor from another account, a tampered cursor and a cursor signed with another key are rejected with `422` and a `cursor` validation error, before any operation in the request is applied; `pushinbr/pam-native-sync` 0.2.3+ then drops its cursor and pulls again from the start. Older clients keep failing until they update, so only an account switch on such a client is affected.
+- Cursors issued by releases without subject binding stay valid while `accept_unbound_cursors` is `true`, and each one is answered with a bound cursor, so installed apps migrate on their next sync instead of failing (clients before 0.2.3 never drop a rejected cursor). Set it to `false` once your apps have synced since the upgrade; an unbound cursor kept by a device that switches accounts still resumes from the previous account's position until then.
 - Schedule the prune command, for example in `routes/console.php`:
 
   ```php
@@ -140,7 +143,7 @@ $engine->synchronize(fn (SyncRunReport $report) => updateSyncStatus($report));
 <a id="protocol"></a>
 ## <picture><img src=".github/assets/icons/cloud-sync.svg" width="22" height="22" alt=""></picture> Protocol
 
-The server provides authenticated incremental pulls, idempotent mutation ingestion, HMAC-signed cursors, conflict responses, collection registration and retention boundaries. Its JSON protocol uses sequential integer enums and does not expose PHP class names or framework-specific objects.
+The server provides authenticated incremental pulls, idempotent mutation ingestion, HMAC-signed cursors bound to the subject, conflict responses, collection registration and retention boundaries. Its JSON protocol uses sequential integer enums and does not expose PHP class names or framework-specific objects.
 
 <a id="testing"></a>
 ## <picture><img src=".github/assets/icons/flask.svg" width="22" height="22" alt=""></picture> Testing

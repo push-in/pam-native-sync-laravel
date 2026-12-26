@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Pam\Native\LaravelSync\Tests;
 
+use InvalidArgumentException;
+use Pam\Native\LaravelSync\CursorCodec;
 use Pam\Native\LaravelSync\Domain\OperationStatus;
 use Pam\Native\LaravelSync\Domain\SyncOperationKind;
 use Pam\Native\LaravelSync\SyncCollectionRegistry;
@@ -112,6 +114,69 @@ final class SyncEndpointTest extends TestCase
         $this->assertNotSame($response->json('cursor'), '');
     }
 
+    public function testCursorOfAnotherSubjectIsRejectedAndTheFeedRestarts(): void
+    {
+        $this->actingAs(new TestUser('user-2'));
+        $this->postJson('/pam-native/sync', $this->payload('op-bob', 0, 'bob-note'))->assertOk();
+        $this->actingAs(new TestUser('user-1'));
+        $alice = $this->postJson('/pam-native/sync', $this->payload('op-alice', 0, 'alice-note'))
+            ->assertOk()
+            ->assertJsonPath('changes.0.recordId', 'alice-note');
+
+        // Bob signs in on Alice's device without clearing her cursor. His
+        // change sits below her position in the global sequence.
+        $this->actingAs(new TestUser('user-2'));
+        $this->postJson('/pam-native/sync', [
+            'clientId' => 'device-1',
+            'cursor' => $alice->json('cursor'),
+            'operations' => [],
+        ])->assertUnprocessable()->assertJsonValidationErrors('cursor');
+
+        $this->postJson('/pam-native/sync', [
+            'clientId' => 'device-1',
+            'cursor' => null,
+            'operations' => [],
+        ])->assertOk()
+            ->assertJsonCount(1, 'changes')
+            ->assertJsonPath('changes.0.recordId', 'bob-note');
+    }
+
+    public function testUnboundCursorIsAnsweredWithABoundOneDuringTheTransition(): void
+    {
+        $this->postJson('/pam-native/sync', $this->payload())->assertOk();
+
+        $cursor = $this->postJson('/pam-native/sync', [
+            'clientId' => 'device-1',
+            'cursor' => $this->unboundCursor(0),
+            'operations' => [],
+        ])->assertOk()->assertJsonCount(1, 'changes')->json('cursor');
+
+        $codec = new CursorCodec('test-secret-key');
+        $this->assertSame(1, $codec->decode($cursor, 'user-1'));
+        $this->expectException(InvalidArgumentException::class);
+        $codec->decode($cursor, 'user-2');
+    }
+
+    public function testUnboundCursorIsRejectedOnceTheTransitionEnds(): void
+    {
+        $this->app['config']->set('pam-native-sync.accept_unbound_cursors', false);
+        $this->app->forgetInstance(CursorCodec::class);
+
+        $this->postJson('/pam-native/sync', [
+            'clientId' => 'device-1',
+            'cursor' => $this->unboundCursor(0),
+            'operations' => [],
+        ])->assertUnprocessable()->assertJsonValidationErrors('cursor');
+    }
+
+    /** A cursor as releases without subject binding signed it. */
+    private function unboundCursor(int $sequence): string
+    {
+        $payload = rtrim(strtr(base64_encode((string) $sequence), '+/', '-_'), '=');
+
+        return $payload.'.'.rtrim(strtr(base64_encode(hash_hmac('sha256', $payload, 'test-secret-key', true)), '+/', '-_'), '=');
+    }
+
     public function testOperationStatusProtocolIsSequential(): void
     {
         $this->assertSame([1, 2, 3, 4], array_column(OperationStatus::cases(), 'value'));
@@ -119,14 +184,14 @@ final class SyncEndpointTest extends TestCase
     }
 
     /** @return array<string, mixed> */
-    private function payload(string $identifier = 'op-1', int $baseVersion = 0): array
+    private function payload(string $identifier = 'op-1', int $baseVersion = 0, string $record = 'note-1'): array
     {
         return [
             'clientId' => 'device-1',
             'operations' => [[
                 'id' => $identifier,
                 'collection' => 'notes',
-                'recordId' => 'note-1',
+                'recordId' => $record,
                 'kind' => 1,
                 'payload' => ['title' => 'Offline'],
                 'baseVersion' => $baseVersion,
